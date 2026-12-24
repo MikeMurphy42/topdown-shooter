@@ -70,7 +70,7 @@ func _process(dt: float) -> void:
 	for i in 2:
 		want[i] = clampf(want[i], 0.0, size[i] - v[i]) if size[i] > v[i] else (size[i] - v[i]) / 2.0
 	cam = want if g.state_t < 0.05 and g.state == g.State.PLAY else cam.lerp(want, minf(1.0, dt * 10.0))
-	var jolt: Vector2 = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * g.shake * 0.6
+	var jolt: Vector2 = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * (g.shake * 0.6 if g.save.shake else 0.0)
 	scale = Vector2(ZOOM, ZOOM)
 	position = ((jolt - cam) * ZOOM).round()
 	queue_redraw()

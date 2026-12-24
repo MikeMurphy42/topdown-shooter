@@ -2,7 +2,6 @@ extends Node
 ## All sounds are made in code, so there are no audio files.
 
 const HZ := 22050
-var muted := false
 var _streams := {}
 var _players: Array[AudioStreamPlayer] = []
 var _next := 0
@@ -11,6 +10,7 @@ var _last := {}
 
 func _ready() -> void:
 	# name: seconds, start pitch, end pitch, noise amount, volume
+	_make("click", 0.05, 600, 500, 0.0, 0.25)
 	_make("shot", 0.10, 420, 120, 0.75, 0.40)
 	_make("heavy", 0.22, 200, 50, 0.85, 0.60)
 	_make("laser", 0.14, 1500, 300, 0.0, 0.25)
@@ -50,11 +50,13 @@ func _make(id: String, secs: float, f0: float, f1: float, noise: float, vol: flo
 
 func play(id: String) -> void:
 	var now := Time.get_ticks_msec()
-	if muted or now - int(_last.get(id, -1000)) < 45:
+	var s: SaveData = get_parent().save
+	if s.muted or s.volume == 0 or now - int(_last.get(id, -1000)) < 45:
 		return
 	_last[id] = now
 	var p := _players[_next]
 	_next = (_next + 1) % _players.size()
 	p.stream = _streams[id]
 	p.pitch_scale = randf_range(0.93, 1.07)
+	p.volume_db = linear_to_db(s.volume / 10.0)
 	p.play()

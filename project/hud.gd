@@ -7,7 +7,6 @@ const RED := Color("ff5468")
 const BLUE := Color("5db7ff")
 const INK := Color("eef2ff")
 const DIM := Color("b4bfe4")
-const STICK := 75.0
 
 var touch := false
 var move_id := -1
@@ -22,6 +21,9 @@ var bot_fire := false
 var font: Font
 
 @onready var g: Node = get_node("../..")
+
+var stick_r: float:
+	get: return g.save.STICKS[g.save.stick]
 
 
 func _ready() -> void:
@@ -46,7 +48,7 @@ func reset_sticks() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready():
 		reset_sticks()
-		if g.state == g.State.PLAY and not OS.has_feature("editor"):
+		if g.state in [g.State.PLAY, g.State.CLEAR] and not OS.has_feature("editor"):
 			g.toggle_pause()
 
 
@@ -60,7 +62,7 @@ func _input(ev: InputEvent) -> void:
 				return
 			if g.state != g.State.PLAY and g.state != g.State.CLEAR:
 				return
-			if ev.position.x < view().x / 2.0:
+			if (ev.position.x < view().x / 2.0) != g.save.swap:
 				if move_id < 0:
 					move_id = ev.index
 					move_from = ev.position
@@ -77,12 +79,12 @@ func _input(ev: InputEvent) -> void:
 		if ev.index == move_id:
 			move_at = ev.position
 			# The stick follows a thumb that goes too far.
-			if move_at.distance_to(move_from) > STICK:
-				move_from = move_at + (move_from - move_at).normalized() * STICK
+			if move_at.distance_to(move_from) > stick_r:
+				move_from = move_at + (move_from - move_at).normalized() * stick_r
 		elif ev.index == aim_id:
 			aim_at = ev.position
-			if aim_at.distance_to(aim_from) > STICK:
-				aim_from = aim_at + (aim_from - aim_at).normalized() * STICK
+			if aim_at.distance_to(aim_from) > stick_r:
+				aim_from = aim_at + (aim_from - aim_at).normalized() * stick_r
 	elif ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
 		if ev.pressed:
 			touch = false
@@ -92,39 +94,32 @@ func _input(ev: InputEvent) -> void:
 	elif ev is InputEventKey and ev.pressed and not ev.echo:
 		match ev.keycode:
 			KEY_1, KEY_2, KEY_3: g.pick_card(ev.keycode - KEY_1)
-			KEY_ESCAPE, KEY_P: g.toggle_pause()
-			KEY_M: g.sfx.muted = not g.sfx.muted
-			KEY_R:
-				if g.state == g.State.DEAD: _restart()
-				else: g.reload()
+			KEY_ESCAPE: g.menus.back()
+			KEY_P: g.toggle_pause()
+			KEY_M: _toggle_sound()
+			KEY_R: g.reload()
 			KEY_ENTER, KEY_SPACE:
-				if g.state == g.State.TITLE: g.start()
-				elif g.state == g.State.DEAD: _restart()
+				if g.menus.screen() == "title": g.menus.press("play")
+				elif g.menus.screen() == "dead": g.menus.press("again")
 
 
-func _restart() -> void:
-	if g.state_t > 0.7:
-		g.start()
+func _toggle_sound() -> void:
+	g.save.muted = not g.save.muted
+	g.save.store()
 
 
 ## Handles buttons. Returns true if the tap was used.
 func _tap(p: Vector2) -> bool:
-	if _pause_box().grow(12).has_point(p) and g.state in [g.State.PLAY, g.State.PAUSE]:
+	if _sound_box().grow(8).has_point(p):
+		_toggle_sound()
+		return true
+	if g.menus.is_open():
+		g.menus.tap(p)
+		return true
+	if _pause_box().grow(12).has_point(p):
 		g.toggle_pause()
 		return true
-	if _sound_box().grow(8).has_point(p):
-		g.sfx.muted = not g.sfx.muted
-		return true
 	match g.state:
-		g.State.TITLE:
-			g.start()
-			return true
-		g.State.DEAD:
-			_restart()
-			return true
-		g.State.PAUSE:
-			g.toggle_pause()
-			return true
 		g.State.CARDS:
 			for i in 3:
 				if _card_box(i).has_point(p):
@@ -139,7 +134,7 @@ func _tap(p: Vector2) -> bool:
 
 func move_dir() -> Vector2:
 	if move_id >= 0:
-		var d := (move_at - move_from) / STICK
+		var d := (move_at - move_from) / stick_r
 		return Vector2.ZERO if d.length() < 0.15 else d.limit_length(1.0)
 	var k := Vector2.ZERO
 	if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT): k.x -= 1
@@ -192,7 +187,8 @@ func _card_box(i: int) -> Rect2:
 
 func _text(s: String, y: float, size: int, color: Color, x := 0.0, w := -1.0, align := HORIZONTAL_ALIGNMENT_CENTER) -> void:
 	if w < 0.0:
-		w = view().x
+		x = 24.0
+		w = view().x - 48.0
 	while size > 12 and font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > w - 8.0:
 		size -= 2
 	draw_string_outline(font, Vector2(x, y), s, align, w, size, maxi(4, size / 5), Color(0.02, 0.03, 0.08, 0.9))
@@ -213,46 +209,63 @@ func _dim(a: float) -> void:
 
 
 func _draw() -> void:
-	match g.state:
-		g.State.TITLE: _draw_title()
+	# Pausing keeps the game or the cards in view behind the menu.
+	var under: int = g.paused_from if g.state == g.State.PAUSE else g.state
+	match under:
 		g.State.CARDS: _draw_cards()
-		g.State.DEAD:
-			_dim(0.7)
-			var y := view().y / 2.0
-			_text("GAME OVER", y - 110, 68, RED)
-			_text("You reached level %d" % g.level, y - 45, 32, INK)
-			_text("Score %d     Kills %d" % [g.score, g.kills], y + 5, 32, GOLD)
-			_text("NEW BEST!" if g.score >= g.best and g.score > 0 else "Best %d" % g.best, y + 52, 28, DIM)
-			_button("PLAY AGAIN", y + 85)
-		_:
-			_draw_play()
-			if g.state == g.State.PAUSE:
-				_dim(0.65)
-				_text("PAUSED", view().y / 2.0 - 30, 64, GOLD)
-				_text("Tap anywhere to keep playing", view().y / 2.0 + 25, 28, INK)
-				_draw_pause(true)
+		g.State.PLAY, g.State.CLEAR: _draw_play()
+	if g.menus.is_open():
+		_draw_menu()
 	_draw_sound()
 
 
-func _button(s: String, y: float) -> void:
-	var r := Rect2(view().x / 2.0 - 150, y, 300, 72)
-	_panel(r, Color("c91f3a"), Color("ffb3bd"))
-	_text(s, y + 48, 34, Color.WHITE, r.position.x, r.size.x)
+func _draw_menu() -> void:
+	var v := view()
+	var y := v.y / 2.0
+	var tall := v.y > v.x
+	match g.menus.screen():
+		"title":
+			_dim(0.6)
+			_text("ZOMBIE GUN RUN", y - (210 if tall else 165), 78, GOLD)
+			_text("Clear each level. Pick a new gun or an upgrade.", y - (150 if tall else 110), 28, INK)
+			var low := y + (170 if tall else 190)
+			if DisplayServer.is_touchscreen_available():
+				var side := ["Right", "left"] if g.save.swap else ["Left", "right"]
+				_text("%s thumb: move.  Hold %s thumb to shoot, drag to aim." % side, low + 14, 25, DIM)
+			else:
+				_text("WASD to move, mouse to aim and shoot, R to reload", low + 14, 25, DIM)
+			if g.save.best > 0:
+				_text("Best score %d" % g.save.best, low + 52, 28, GOLD)
+		"pause":
+			_dim(0.8)
+			_text("PAUSED", y - (185 if tall else 170), 64, GOLD)
+			_text("Level %d     Score %d" % [g.level, g.score], y + 220, 26, DIM)
+		"dead":
+			_dim(0.7)
+			_text("GAME OVER", y - 110, 68, RED)
+			_text("You reached level %d" % g.level, y - 45, 32, INK)
+			_text("Score %d     Kills %d" % [g.score, g.kills], y + 5, 32, GOLD)
+			_text("NEW BEST!" if g.new_best else "Best %d" % g.save.best, y + 52, 28, DIM)
+		"ask":
+			_dim(0.9)
+			_text(g.menus.stack.back()["title"], y - 90, 56, GOLD)
+			_text(g.menus.stack.back()["info"], y - 35, 30, INK)
+		"settings":
+			_dim(0.92)
+			_text("SETTINGS", y - 215, 52, GOLD)
+			var left := v.x / 2.0 - 270.0
+			var names := ["Sound", "Screen shake", "Thumb stick size", "Swap thumbs"]
+			for i in names.size():
+				_text(names[i], y - 185 + i * 78 + 42, 30, INK, left, 300, HORIZONTAL_ALIGNMENT_LEFT)
+			var level: String = "OFF" if g.save.muted or g.save.volume == 0 else "%d" % g.save.volume
+			_text(level, y - 185 + 43, 32, GOLD, v.x / 2.0 + 106, 98)
+	for b in g.menus.buttons():
+		_button(b["label"], b["box"], b.get("main", false))
 
 
-func _draw_title() -> void:
-	_dim(0.6)
-	var y := view().y / 2.0
-	_text("ZOMBIE GUN RUN", y - 125, 78, GOLD)
-	_text("Clear each level. Pick a new gun or an upgrade.", y - 70, 28, INK)
-	_button("PLAY", y - 35)
-	if DisplayServer.is_touchscreen_available():
-		_text("Left thumb: move", y + 88, 27, DIM)
-		_text("Right thumb: hold to shoot, drag to aim", y + 124, 27, DIM)
-	else:
-		_text("WASD to move, mouse to aim and shoot, R to reload", y + 95, 26, DIM)
-	if g.best > 0:
-		_text("Best score %d" % g.best, y + 175, 28, GOLD)
+func _button(s: String, r: Rect2, main: bool) -> void:
+	_panel(r, Color("c91f3a") if main else NAVY, Color("ffb3bd") if main else BLUE)
+	_text(s, r.get_center().y + 11, 31, Color.WHITE, r.position.x, r.size.x)
 
 
 func _draw_play() -> void:
@@ -270,7 +283,7 @@ func _draw_play() -> void:
 	else:
 		_text("LEVEL %d" % g.level, 46, 32, INK, v.x / 2.0 - 150, 300)
 		_text("%d enemies left" % left, 78, 24, DIM, v.x / 2.0 - 150, 300)
-	_draw_pause(false)
+	_draw_pause()
 
 	for e in g.enemies:
 		if e.kind == "boss":
@@ -291,13 +304,13 @@ func _draw_play() -> void:
 		_text("%d / %d" % [g.ammo, g.gun["mag"]], gb.position.y + 51, 22, INK, gb.position.x, gb.size.x)
 
 	if touch or DisplayServer.is_touchscreen_available():
-		_draw_stick(move_id >= 0, move_from, move_at, Vector2(140, v.y - 150), BLUE)
-		_draw_stick(aim_id >= 0, aim_from, aim_at, Vector2(v.x - 140, v.y - 150), RED)
+		_draw_stick(move_id >= 0, move_from, move_at, Vector2(v.x - 140 if g.save.swap else 140.0, v.y - 150), BLUE)
+		_draw_stick(aim_id >= 0, aim_from, aim_at, Vector2(140.0 if g.save.swap else v.x - 140, v.y - 150), RED)
 	_draw_arrows()
 
 	if g.state == g.State.CLEAR:
 		_text("LEVEL CLEAR!", v.y / 2.0 - 60, 66, GOLD)
-	elif g.state == g.State.PLAY and g.state_t < 1.8 and g.kills == 0 or g.state_t < 1.8 and g.state == g.State.PLAY:
+	elif g.state == g.State.PLAY and g.state_t < 1.8:
 		_text("BOSS LEVEL!" if g.level % 5 == 0 else "LEVEL %d" % g.level, v.y / 2.0 - 90, 62, RED if g.level % 5 == 0 else GOLD)
 
 
@@ -318,19 +331,16 @@ func _draw_arrows() -> void:
 
 func _draw_stick(on: bool, from: Vector2, at: Vector2, rest: Vector2, color: Color) -> void:
 	var c := from if on else rest
-	draw_circle(c, STICK, Color(color, 0.16 if on else 0.08))
-	draw_arc(c, STICK, 0, TAU, 40, Color(color, 0.7 if on else 0.35), 3.0)
+	draw_circle(c, stick_r, Color(color, 0.16 if on else 0.08))
+	draw_arc(c, stick_r, 0, TAU, 40, Color(color, 0.7 if on else 0.35), 3.0)
 	draw_circle(at if on else rest, 32.0, Color(color, 0.7 if on else 0.3))
 
 
-func _draw_pause(paused: bool) -> void:
+func _draw_pause() -> void:
 	var r := _pause_box()
 	_panel(r, Color(NAVY, 0.8), Color(INK, 0.6), 2)
-	if paused:
-		draw_colored_polygon(PackedVector2Array([r.position + Vector2(20, 14), r.position + Vector2(42, 28), r.position + Vector2(20, 42)]), INK)
-	else:
-		draw_rect(Rect2(r.position + Vector2(17, 15), Vector2(8, 26)), INK)
-		draw_rect(Rect2(r.position + Vector2(31, 15), Vector2(8, 26)), INK)
+	draw_rect(Rect2(r.position + Vector2(17, 15), Vector2(8, 26)), INK)
+	draw_rect(Rect2(r.position + Vector2(31, 15), Vector2(8, 26)), INK)
 
 
 func _draw_sound() -> void:
@@ -338,7 +348,7 @@ func _draw_sound() -> void:
 	_panel(r, Color(NAVY, 0.8), Color(INK, 0.6), 2)
 	var o := r.position
 	draw_colored_polygon(PackedVector2Array([o + Vector2(12, 22), o + Vector2(20, 22), o + Vector2(30, 13), o + Vector2(30, 43), o + Vector2(20, 34), o + Vector2(12, 34)]), INK)
-	if g.sfx.muted:
+	if g.save.muted:
 		draw_line(o + Vector2(35, 21), o + Vector2(47, 35), RED, 4.0)
 		draw_line(o + Vector2(47, 21), o + Vector2(35, 35), RED, 4.0)
 	else:
@@ -348,6 +358,7 @@ func _draw_sound() -> void:
 
 func _draw_cards() -> void:
 	_dim(0.8)
+	_draw_pause()
 	var v := view()
 	var tall := v.y > v.x
 	_text("PICK ONE", 130 if tall else 72, 52, GOLD)

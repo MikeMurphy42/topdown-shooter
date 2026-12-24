@@ -17,6 +17,15 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--out="): out = a.trim_prefix("--out=")
 		if a.begins_with("--levels="): levels = int(a.trim_prefix("--levels="))
+	if "--menus" in OS.get_cmdline_user_args():
+		set_process(false)
+		var test: RefCounted = load("res://tests/menu_test.gd").new()
+		test.g = g
+		test.bot = self
+		var bad: int = await test.run()
+		print("MENUS ", "PASS" if bad == 0 else "FAIL %d" % bad)
+		get_tree().quit(bad)
+		return
 	Engine.time_scale = 3.0
 	Engine.max_physics_steps_per_frame = 16
 

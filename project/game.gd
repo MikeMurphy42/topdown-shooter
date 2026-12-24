@@ -11,7 +11,6 @@ const WALL := 1
 const CRATE := 2
 const BARREL := 3
 const PLAYER_R := 18.0
-const SAVE := "user://best.cfg"
 
 # hp, speed, damage, size, points, shoots
 const KINDS := {
@@ -66,7 +65,10 @@ class Bit:
 var state: State = State.TITLE
 var level := 1
 var score := 0
-var best := 0
+var new_best := false
+var save := SaveData.new()
+var paused_from: State = State.PLAY
+var paused_t := 0.0
 var kills := 0
 var grid := PackedByteArray()
 var crate_hp := {}
@@ -96,18 +98,20 @@ var cards: Array = []
 @onready var world: Node2D = $World
 @onready var hud: Node2D = $Layer/Hud
 @onready var sfx: Node = $Sfx
+@onready var menus: Node = $Menus
 
 
 func _ready() -> void:
 	randomize()
-	var cfg := ConfigFile.new()
-	if cfg.load(SAVE) == OK:
-		best = int(cfg.get_value("score", "best", 0))
+	var testing := "--bot" in OS.get_cmdline_user_args()
+	if testing:
+		save.path = "user://bot_test.cfg"
+	save.load_all()
 	get_window().size_changed.connect(_fit)
 	_fit()
 	gun = Guns.make("pistol", 1)
 	build_map()
-	if "--bot" in OS.get_cmdline_user_args() and ResourceLoader.exists("res://tests/bot.gd"):
+	if testing and ResourceLoader.exists("res://tests/bot.gd"):
 		var bot := Node.new()
 		bot.set_script(load("res://tests/bot.gd"))
 		add_child(bot)
@@ -124,6 +128,9 @@ func _fit() -> void:
 
 
 func start() -> void:
+	keep_best()
+	new_best = false
+	menus.stack.clear()
 	level = 1
 	score = 0
 	kills = 0
@@ -132,13 +139,36 @@ func start() -> void:
 	start_level()
 
 
-func start_level() -> void:
+## Ends the run and shows the main menu.
+func to_title() -> void:
+	keep_best()
+	menus.stack.clear()
+	level = 1
+	score = 0
+	shake = 0.0
+	clear_level()
+	hud.reset_sticks()
+	set_state(State.TITLE)
+
+
+func keep_best() -> void:
+	if score > save.best:
+		save.best = score
+		new_best = true
+		save.store()
+
+
+func clear_level() -> void:
 	build_map()
 	enemies.clear()
 	bullets.clear()
 	bits.clear()
 	hearts.clear()
 	to_spawn.clear()
+
+
+func start_level() -> void:
+	clear_level()
 	ammo = gun["mag"]
 	reload_t = 0.0
 	fire_t = 0.0
@@ -601,11 +631,7 @@ func hurt(amount: float) -> void:
 	if hp <= 0.0:
 		hp = 0.0
 		explode(pos, 60.0, 0.0)
-		if score > best:
-			best = score
-			var cfg := ConfigFile.new()
-			cfg.set_value("score", "best", best)
-			cfg.save(SAVE)
+		keep_best()
 		set_state(State.DEAD)
 
 
@@ -657,8 +683,12 @@ func pick_card(i: int) -> void:
 
 
 func toggle_pause() -> void:
-	if state == State.PLAY:
+	if state in [State.PLAY, State.CLEAR, State.CARDS]:
 		hud.reset_sticks()
+		paused_from = state
+		paused_t = state_t
 		set_state(State.PAUSE)
 	elif state == State.PAUSE:
-		set_state(State.PLAY)
+		menus.stack.clear()
+		set_state(paused_from)
+		state_t = paused_t

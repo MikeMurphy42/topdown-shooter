@@ -1,0 +1,380 @@
+extends Node2D
+## Touch sticks, keyboard and mouse, and everything drawn on top of the game.
+
+const GOLD := Color("f2cf6b")
+const NAVY := Color("0e1430")
+const RED := Color("ff5468")
+const BLUE := Color("5db7ff")
+const INK := Color("eef2ff")
+const DIM := Color("b4bfe4")
+const STICK := 75.0
+
+var touch := false
+var move_id := -1
+var move_from := Vector2.ZERO
+var move_at := Vector2.ZERO
+var aim_id := -1
+var aim_from := Vector2.ZERO
+var aim_at := Vector2.ZERO
+var mouse_fire := false
+var bot_move := Vector2.ZERO
+var bot_fire := false
+var font: Font
+
+@onready var g: Node = get_node("../..")
+
+
+func _ready() -> void:
+	font = ThemeDB.fallback_font
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+
+
+func _process(_dt: float) -> void:
+	queue_redraw()
+
+
+func view() -> Vector2:
+	return get_viewport_rect().size
+
+
+func reset_sticks() -> void:
+	move_id = -1
+	aim_id = -1
+	mouse_fire = false
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready():
+		reset_sticks()
+		if g.state == g.State.PLAY and not OS.has_feature("editor"):
+			g.toggle_pause()
+
+
+# --- Controls ---
+
+func _input(ev: InputEvent) -> void:
+	if ev is InputEventScreenTouch:
+		touch = true
+		if ev.pressed and not ev.canceled:
+			if _tap(ev.position):
+				return
+			if g.state != g.State.PLAY and g.state != g.State.CLEAR:
+				return
+			if ev.position.x < view().x / 2.0:
+				if move_id < 0:
+					move_id = ev.index
+					move_from = ev.position
+					move_at = ev.position
+			elif aim_id < 0:
+				aim_id = ev.index
+				aim_from = ev.position
+				aim_at = ev.position
+		elif ev.index == move_id:
+			move_id = -1
+		elif ev.index == aim_id:
+			aim_id = -1
+	elif ev is InputEventScreenDrag:
+		if ev.index == move_id:
+			move_at = ev.position
+			# The stick follows a thumb that goes too far.
+			if move_at.distance_to(move_from) > STICK:
+				move_from = move_at + (move_from - move_at).normalized() * STICK
+		elif ev.index == aim_id:
+			aim_at = ev.position
+			if aim_at.distance_to(aim_from) > STICK:
+				aim_from = aim_at + (aim_from - aim_at).normalized() * STICK
+	elif ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+		if ev.pressed:
+			touch = false
+			mouse_fire = not _tap(ev.position)
+		else:
+			mouse_fire = false
+	elif ev is InputEventKey and ev.pressed and not ev.echo:
+		match ev.keycode:
+			KEY_1, KEY_2, KEY_3: g.pick_card(ev.keycode - KEY_1)
+			KEY_ESCAPE, KEY_P: g.toggle_pause()
+			KEY_M: g.sfx.muted = not g.sfx.muted
+			KEY_R:
+				if g.state == g.State.DEAD: _restart()
+				else: g.reload()
+			KEY_ENTER, KEY_SPACE:
+				if g.state == g.State.TITLE: g.start()
+				elif g.state == g.State.DEAD: _restart()
+
+
+func _restart() -> void:
+	if g.state_t > 0.7:
+		g.start()
+
+
+## Handles buttons. Returns true if the tap was used.
+func _tap(p: Vector2) -> bool:
+	if _pause_box().grow(12).has_point(p) and g.state in [g.State.PLAY, g.State.PAUSE]:
+		g.toggle_pause()
+		return true
+	if _sound_box().grow(8).has_point(p):
+		g.sfx.muted = not g.sfx.muted
+		return true
+	match g.state:
+		g.State.TITLE:
+			g.start()
+			return true
+		g.State.DEAD:
+			_restart()
+			return true
+		g.State.PAUSE:
+			g.toggle_pause()
+			return true
+		g.State.CARDS:
+			for i in 3:
+				if _card_box(i).has_point(p):
+					g.pick_card(i)
+			return true
+		g.State.PLAY:
+			if _gun_box().has_point(p):
+				g.reload()
+				return true
+	return false
+
+
+func move_dir() -> Vector2:
+	if move_id >= 0:
+		var d := (move_at - move_from) / STICK
+		return Vector2.ZERO if d.length() < 0.15 else d.limit_length(1.0)
+	var k := Vector2.ZERO
+	if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT): k.x -= 1
+	if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT): k.x += 1
+	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP): k.y -= 1
+	if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN): k.y += 1
+	return k.normalized() if k != Vector2.ZERO else bot_move
+
+
+## Holding the right side without dragging aims at the nearest enemy.
+func aim(from: Vector2) -> Dictionary:
+	if touch or bot_fire:
+		if aim_id >= 0 or bot_fire:
+			var d := aim_at - aim_from
+			if not bot_fire and d.length() > 16.0:
+				return {"has": true, "angle": d.angle(), "fire": true}
+			var e: Object = g.nearest_enemy(from, 560.0)
+			if e != null:
+				return {"has": true, "angle": (e.pos - from).angle(), "fire": true}
+		elif move_dir() != Vector2.ZERO:
+			return {"has": true, "angle": move_dir().angle(), "fire": false}
+		return {"has": false, "angle": 0.0, "fire": false}
+	var to: Vector2 = (get_viewport().get_mouse_position() - g.world.position) / g.world.ZOOM - from
+	return {"has": true, "angle": to.angle(), "fire": mouse_fire}
+
+
+# --- Drawing ---
+
+func _pause_box() -> Rect2:
+	return Rect2(view().x - 76, 16, 56, 56)
+
+
+func _sound_box() -> Rect2:
+	return Rect2(view().x - 144, 16, 56, 56)
+
+
+func _gun_box() -> Rect2:
+	return Rect2(view().x / 2.0 - 130, view().y - 78, 260, 60)
+
+
+func _card_box(i: int) -> Rect2:
+	var v := view()
+	if v.x > v.y:
+		var w := minf(330.0, (v.x - 100.0) / 3.0)
+		var left := (v.x - w * 3.0 - 40.0) / 2.0
+		return Rect2(left + i * (w + 20.0), 165, w, 345)
+	var h := minf(270.0, (v.y - 300.0) / 3.0)
+	return Rect2(40, 210 + i * (h + 20.0), v.x - 80.0, h)
+
+
+func _text(s: String, y: float, size: int, color: Color, x := 0.0, w := -1.0, align := HORIZONTAL_ALIGNMENT_CENTER) -> void:
+	if w < 0.0:
+		w = view().x
+	while size > 12 and font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > w - 8.0:
+		size -= 2
+	draw_string_outline(font, Vector2(x, y), s, align, w, size, maxi(4, size / 5), Color(0.02, 0.03, 0.08, 0.9))
+	draw_string(font, Vector2(x, y), s, align, w, size, color)
+
+
+func _panel(r: Rect2, fill: Color, edge: Color, line := 3) -> void:
+	var s := StyleBoxFlat.new()
+	s.bg_color = fill
+	s.border_color = edge
+	s.set_border_width_all(line)
+	s.set_corner_radius_all(14)
+	draw_style_box(s, r)
+
+
+func _dim(a: float) -> void:
+	draw_rect(Rect2(Vector2.ZERO, view()), Color(0.02, 0.03, 0.08, a))
+
+
+func _draw() -> void:
+	match g.state:
+		g.State.TITLE: _draw_title()
+		g.State.CARDS: _draw_cards()
+		g.State.DEAD:
+			_dim(0.7)
+			var y := view().y / 2.0
+			_text("GAME OVER", y - 110, 68, RED)
+			_text("You reached level %d" % g.level, y - 45, 32, INK)
+			_text("Score %d     Kills %d" % [g.score, g.kills], y + 5, 32, GOLD)
+			_text("NEW BEST!" if g.score >= g.best and g.score > 0 else "Best %d" % g.best, y + 52, 28, DIM)
+			_button("PLAY AGAIN", y + 85)
+		_:
+			_draw_play()
+			if g.state == g.State.PAUSE:
+				_dim(0.65)
+				_text("PAUSED", view().y / 2.0 - 30, 64, GOLD)
+				_text("Tap anywhere to keep playing", view().y / 2.0 + 25, 28, INK)
+				_draw_pause(true)
+	_draw_sound()
+
+
+func _button(s: String, y: float) -> void:
+	var r := Rect2(view().x / 2.0 - 150, y, 300, 72)
+	_panel(r, Color("c91f3a"), Color("ffb3bd"))
+	_text(s, y + 48, 34, Color.WHITE, r.position.x, r.size.x)
+
+
+func _draw_title() -> void:
+	_dim(0.6)
+	var y := view().y / 2.0
+	_text("ZOMBIE GUN RUN", y - 125, 78, GOLD)
+	_text("Clear each level. Pick a new gun or an upgrade.", y - 70, 28, INK)
+	_button("PLAY", y - 35)
+	if DisplayServer.is_touchscreen_available():
+		_text("Left thumb: move", y + 88, 27, DIM)
+		_text("Right thumb: hold to shoot, drag to aim", y + 124, 27, DIM)
+	else:
+		_text("WASD to move, mouse to aim and shoot, R to reload", y + 95, 26, DIM)
+	if g.best > 0:
+		_text("Best score %d" % g.best, y + 175, 28, GOLD)
+
+
+func _draw_play() -> void:
+	var v := view()
+	var tall := v.y > v.x
+	_panel(Rect2(20, 18, 240, 34), Color(0, 0, 0, 0.6), INK)
+	var f: float = clampf(g.hp / 100.0, 0.0, 1.0)
+	if f > 0.0:
+		draw_rect(Rect2(25, 23, 230 * f, 24), Color("4fd66b") if f > 0.35 else RED)
+	_text("%d" % ceili(g.hp), 43, 22, Color.WHITE, 20, 240)
+	var left: int = g.enemies.size() + g.to_spawn.size()
+	_text("Score %d" % g.score, 82, 26, GOLD, 22, 300, HORIZONTAL_ALIGNMENT_LEFT)
+	if tall:
+		_text("Level %d   Enemies %d" % [g.level, left], 114, 26, INK, 22, 400, HORIZONTAL_ALIGNMENT_LEFT)
+	else:
+		_text("LEVEL %d" % g.level, 46, 32, INK, v.x / 2.0 - 150, 300)
+		_text("%d enemies left" % left, 78, 24, DIM, v.x / 2.0 - 150, 300)
+	_draw_pause(false)
+
+	for e in g.enemies:
+		if e.kind == "boss":
+			var w := minf(520.0, v.x - 80.0)
+			var r := Rect2((v.x - w) / 2.0, 160 if tall else 100, w, 26)
+			_panel(r, Color(0, 0, 0, 0.7), RED)
+			draw_rect(Rect2(r.position + Vector2(4, 4), Vector2((w - 8) * maxf(0.0, e.hp / e.max_hp), 18)), RED)
+			_text("BOSS", r.position.y + 21, 20, Color.WHITE)
+			break
+
+	var gb := _gun_box()
+	_panel(gb, Color(NAVY, 0.8), Color(GOLD, 0.8), 2)
+	_text(g.gun["name"] + (" +%d" % g.gun["ups"] if g.gun["ups"] > 0 else ""), gb.position.y + 25, 22, GOLD, gb.position.x, gb.size.x)
+	if g.reload_t > 0.0:
+		var done: float = 1.0 - g.reload_t / float(g.gun["reload"])
+		draw_rect(Rect2(gb.position + Vector2(20, 36), Vector2(220 * clampf(done, 0, 1), 12)), BLUE)
+	else:
+		_text("%d / %d" % [g.ammo, g.gun["mag"]], gb.position.y + 51, 22, INK, gb.position.x, gb.size.x)
+
+	if touch or DisplayServer.is_touchscreen_available():
+		_draw_stick(move_id >= 0, move_from, move_at, Vector2(140, v.y - 150), BLUE)
+		_draw_stick(aim_id >= 0, aim_from, aim_at, Vector2(v.x - 140, v.y - 150), RED)
+	_draw_arrows()
+
+	if g.state == g.State.CLEAR:
+		_text("LEVEL CLEAR!", v.y / 2.0 - 60, 66, GOLD)
+	elif g.state == g.State.PLAY and g.state_t < 1.8 and g.kills == 0 or g.state_t < 1.8 and g.state == g.State.PLAY:
+		_text("BOSS LEVEL!" if g.level % 5 == 0 else "LEVEL %d" % g.level, v.y / 2.0 - 90, 62, RED if g.level % 5 == 0 else GOLD)
+
+
+## Small arrows at the edge point to the last few enemies.
+func _draw_arrows() -> void:
+	if g.enemies.size() > 5:
+		return
+	var v := view()
+	var inner := Rect2(Vector2.ZERO, v).grow(-26)
+	for e in g.enemies:
+		var p: Vector2 = e.pos * g.world.ZOOM + g.world.position
+		if inner.has_point(p):
+			continue
+		var at := p.clamp(inner.position, inner.end)
+		var d := (p - at).normalized()
+		draw_colored_polygon(PackedVector2Array([at + d * 18, at + d.orthogonal() * 12, at - d.orthogonal() * 12]), RED)
+
+
+func _draw_stick(on: bool, from: Vector2, at: Vector2, rest: Vector2, color: Color) -> void:
+	var c := from if on else rest
+	draw_circle(c, STICK, Color(color, 0.16 if on else 0.08))
+	draw_arc(c, STICK, 0, TAU, 40, Color(color, 0.7 if on else 0.35), 3.0)
+	draw_circle(at if on else rest, 32.0, Color(color, 0.7 if on else 0.3))
+
+
+func _draw_pause(paused: bool) -> void:
+	var r := _pause_box()
+	_panel(r, Color(NAVY, 0.8), Color(INK, 0.6), 2)
+	if paused:
+		draw_colored_polygon(PackedVector2Array([r.position + Vector2(20, 14), r.position + Vector2(42, 28), r.position + Vector2(20, 42)]), INK)
+	else:
+		draw_rect(Rect2(r.position + Vector2(17, 15), Vector2(8, 26)), INK)
+		draw_rect(Rect2(r.position + Vector2(31, 15), Vector2(8, 26)), INK)
+
+
+func _draw_sound() -> void:
+	var r := _sound_box()
+	_panel(r, Color(NAVY, 0.8), Color(INK, 0.6), 2)
+	var o := r.position
+	draw_colored_polygon(PackedVector2Array([o + Vector2(12, 22), o + Vector2(20, 22), o + Vector2(30, 13), o + Vector2(30, 43), o + Vector2(20, 34), o + Vector2(12, 34)]), INK)
+	if g.sfx.muted:
+		draw_line(o + Vector2(35, 21), o + Vector2(47, 35), RED, 4.0)
+		draw_line(o + Vector2(47, 21), o + Vector2(35, 35), RED, 4.0)
+	else:
+		draw_arc(o + Vector2(31, 28), 8, -0.9, 0.9, 10, INK, 3.0)
+		draw_arc(o + Vector2(31, 28), 15, -0.9, 0.9, 12, INK, 3.0)
+
+
+func _draw_cards() -> void:
+	_dim(0.8)
+	var v := view()
+	var tall := v.y > v.x
+	_text("PICK ONE", 130 if tall else 72, 52, GOLD)
+	_text("You have: %s" % g.gun["name"], 175 if tall else 118, 27, DIM)
+	for i in g.cards.size():
+		var c: Dictionary = g.cards[i]
+		var r := _card_box(i)
+		var up: bool = c["kind"] == "up"
+		var edge := Color("4fd66b") if up else GOLD
+		_panel(r, NAVY, edge, 4)
+		var x := r.position.x + 14
+		var w := r.size.x - 28
+		var y := r.position.y
+		var gun: Dictionary = g.gun if up else c["gun"]
+		var pic_at := Vector2(r.position.x + 90, y + r.size.y / 2.0) if tall else Vector2(r.get_center().x, y + 105)
+		if tall:
+			x = r.position.x + 175
+			w = r.size.x - 190
+		draw_circle(pic_at, 50.0, Color(edge, 0.18))
+		var tex: Texture2D = g.world.HERO[gun["pose"]]
+		draw_texture_rect(tex, Rect2(pic_at - Vector2(50, 60), Vector2(120, 120)), false)
+		_text("UPGRADE YOUR GUN" if up else "NEW GUN", y + 36, 21, edge, x, w)
+		var ty := y + (82.0 if tall else 195.0)
+		_text(c["title"], ty, 33, INK, x, w)
+		draw_multiline_string(font, Vector2(x, ty + 36), c["info"], HORIZONTAL_ALIGNMENT_CENTER, w, 23, 2, DIM)
+		if up:
+			_text("Keep your %s" % g.gun["name"], ty + 108, 22, edge, x, w)
+		else:
+			var hit: float = float(gun["dmg"]) * int(gun["n"])
+			_text("Damage %d   Speed %.1f" % [roundi(hit), gun["rate"]], ty + 108, 22, edge, x, w)

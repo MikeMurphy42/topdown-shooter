@@ -124,7 +124,7 @@ func run() -> int:
 
 		press("play")
 		press("power")
-		check(g.power and g.max_hp == 200.0 and g.hp == 200.0 and g.gun["id"] == "laser" and g.lives == 1, "a Power Run uses the upgrades")
+		check(g.power and g.max_hp == 225.0 and g.hp == 225.0 and g.gun["id"] == "laser" and g.lives == 1, "a Power Run uses the upgrades")
 		check(g.reload_time() < float(g.gun["reload"]), "and reloads faster")
 		var had := s.coins
 		g.add_enemy("brute", g.pos + Vector2(60, 0))
@@ -134,7 +134,7 @@ func run() -> int:
 		check(g.coins.is_empty() and s.coins == had + 3 and g.earned == 3, "coins fly to you")
 		await bot.shot("power_%d" % size.x)
 		g.hurt(9999.0)
-		check(g.state == S.PLAY and g.hp == 100.0 and g.lives == 0, "Second Chance works once")
+		check(g.state == S.PLAY and g.hp == 112.5 and g.lives == 0, "Second Chance works once")
 		g.score = 77
 		g.hurt(9999.0)
 		check(g.state == S.DEAD and s.best_power == 77 and s.best == 0, "a Power Run has its own best score")
@@ -158,6 +158,25 @@ func run() -> int:
 		check(g.state == S.PLAY, "RESUME works")
 		g.menus.back()
 		check(g.state == S.PAUSE, "Back pauses")
+		g.menus.dev_open = false
+		press("settings")
+		press("dev")
+		await layout("code")
+		for k in "1234": press("key" + k)
+		check(g.menus.screen() == "code", "a wrong code opens nothing")
+		for k in "1313": press("key" + k)
+		check(g.menus.screen() == "dev", "the right code opens the dev menu")
+		await layout("dev")
+		var rich := s.coins
+		press("coins")
+		check(s.coins == rich + 1000, "dev coins")
+		press("god")
+		press("boss")
+		check(g.state == S.PLAY and g.level == 5 and g.to_spawn[0] == "boss", "jump to a boss")
+		g.hurt(9999.0)
+		check(g.state == S.PLAY and g.hp == g.max_hp, "nothing hurts")
+		g.god = false
+		g.menus.back()
 		press("restart")
 		press("no")
 		check(g.menus.screen() == "pause", "keep playing goes back to pause")

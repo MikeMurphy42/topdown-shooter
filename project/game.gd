@@ -72,6 +72,7 @@ var coins: Array[Vector2] = []  # On the ground
 var coin_worth: Array[int] = []
 var max_hp := 100.0
 var lives := 0
+var god := false      # Dev menu: nothing hurts
 var save := SaveData.new()
 var paused_from: State = State.PLAY
 var paused_t := 0.0
@@ -136,7 +137,7 @@ func _fit() -> void:
 func start() -> void:
 	keep_best()
 	earned = 0
-	max_hp = 100.0 + 20.0 * perk("health")
+	max_hp = 100.0 + 25.0 * perk("health")
 	lives = perk("life")
 	new_best = false
 	menus.stack.clear()
@@ -409,7 +410,7 @@ func reload_time() -> float:
 
 
 func _shoot() -> void:
-	fire_t = 1.0 / (float(gun["rate"]) * (1.0 + 0.06 * perk("rate")))
+	fire_t = 1.0 / (float(gun["rate"]) * (1.0 + 0.1 * perk("rate")))
 	ammo -= 1
 	recoil = 5.0
 	var n: int = gun["n"]
@@ -424,7 +425,7 @@ func _shoot() -> void:
 		var b := Bullet.new()
 		b.pos = muzzle
 		b.vel = Vector2.from_angle(a) * float(gun["speed"]) * randf_range(0.95, 1.05)
-		b.dmg = float(gun["dmg"]) * (1.0 + 0.1 * perk("damage"))
+		b.dmg = float(gun["dmg"]) * (1.0 + 0.2 * perk("damage"))
 		b.left = gun["range"]
 		b.pierce = gun["pierce"]
 		b.blast = gun["blast"]
@@ -683,7 +684,7 @@ func explode(p: Vector2, radius: float, dmg: float) -> void:
 
 
 func hurt(amount: float) -> void:
-	if state != State.PLAY:
+	if state != State.PLAY or god:
 		return
 	hp -= amount
 	hurt_t = 0.35
@@ -747,6 +748,13 @@ func pick_card(i: int) -> void:
 		Guns.upgrade(gun, card["id"])
 	sfx.play("pick")
 	level += 1
+	start_level()
+
+
+## Dev menu: jumps to a level of the run that is going on.
+func jump(to: int) -> void:
+	menus.stack.clear()
+	level = to
 	start_level()
 
 

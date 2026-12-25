@@ -261,6 +261,14 @@ func _draw_menu() -> void:
 			_dim(0.9)
 			_text(g.menus.stack.back()["title"], y - 90, 56, GOLD)
 			_text(g.menus.stack.back()["info"], y - 35, 30, INK)
+		"code":
+			_dim(0.94)
+			_text("DEV CODE", y - 185, 48, GOLD)
+			_text("*".repeat(g.menus.typed.length()) if g.menus.typed != "" else "Type the code", y - 135, 30, INK)
+		"dev":
+			_dim(0.94)
+			_text("DEV MENU", y - 185, 48, GOLD)
+			_draw_coins()
 		"settings":
 			_dim(0.92)
 			_text("SETTINGS", y - 215, 52, GOLD)

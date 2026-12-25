@@ -3,9 +3,9 @@ class_name Perks
 ## Change numbers here to rebalance. "cost" is the price of each step.
 
 const LIST := {
-	"health": {"name": "Tough Skin", "info": "+20 health", "cost": [40, 90, 160, 260, 400]},
-	"damage": {"name": "Hot Bullets", "info": "+10% damage", "cost": [50, 110, 200, 320, 480]},
-	"rate": {"name": "Quick Trigger", "info": "+6% fire speed", "cost": [50, 110, 200, 320, 480]},
+	"health": {"name": "Tough Skin", "info": "+25 health", "cost": [40, 90, 160, 260, 400]},
+	"damage": {"name": "Hot Bullets", "info": "+20% damage", "cost": [50, 110, 200, 320, 480]},
+	"rate": {"name": "Quick Trigger", "info": "+10% fire speed", "cost": [50, 110, 200, 320, 480]},
 	"reload": {"name": "Fast Hands", "info": "10% faster reload", "cost": [40, 80, 140, 220, 320]},
 	"speed": {"name": "Good Shoes", "info": "+4% move speed", "cost": [40, 80, 140, 220, 320]},
 	"hearts": {"name": "Lucky Hearts", "info": "More hearts drop", "cost": [40, 90, 160, 260, 400]},

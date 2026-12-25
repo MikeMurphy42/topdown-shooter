@@ -6,6 +6,9 @@ const SITE := "https://majikhub.github.io/"
 
 # Screens opened on top of the title, pause or game over screen.
 var stack: Array[Dictionary] = []
+const CODE := "1313"
+var typed := ""
+var dev_open := false  # The code is asked once each visit
 var _on_back: JavaScriptObject
 var _guarded := false
 var _leaving := false
@@ -117,6 +120,16 @@ func buttons() -> Array[Dictionary]:
 			y += 98.0
 			out.append({"id": "back", "label": "BACK", "main": true, "box": Rect2(right - 260, y, 260, 66)})
 			out.append({"id": "reset", "label": "RESET PROGRESS", "box": Rect2(right - 540, y, 260, 66)})
+			out.append({"id": "dev", "label": "DEV", "box": Rect2(v.x / 2.0 - 60, y + 78, 120, 48)})
+		"code":
+			for i in 12:
+				var label: String = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "BACK", "0", "DEL"][i]
+				out.append({"id": "back" if i == 9 else "del" if i == 11 else "key" + label, "label": label, "box": Rect2(v.x / 2.0 - 174 + i % 3 * 120, top - 110 + i / 3 * 88, 108, 76)})
+		"dev":
+			var rows := [["coins", "+1000 COINS"], ["god", "NO DAMAGE: %s" % ("ON" if g.god else "OFF")]]
+			if g.state == g.State.PAUSE: rows.append_array([["next", "NEXT LEVEL"], ["boss", "BOSS LEVEL"]])
+			rows.append(["back", "BACK"])
+			_column(out, rows, top - 150.0)
 	return out
 
 
@@ -160,6 +173,16 @@ func press(id: String) -> void:
 			s.volume = clampi(s.volume + (1 if id == "vol+" else -1), 0, 10)
 			s.muted = false
 			s.store()
+		"dev":
+			typed = ""
+			stack.append({"id": "dev" if dev_open else "code"})
+		"del": typed = typed.left(-1)
+		"coins":
+			s.coins += 1000
+			s.store()
+		"god": g.god = not g.god
+		"next": g.jump(g.level + 1)
+		"boss": g.jump((g.level / 5 + 1) * 5)
 		"shake":
 			s.shake = not s.shake
 			s.store()
@@ -172,6 +195,12 @@ func press(id: String) -> void:
 		"reset":
 			ask("RESET PROGRESS?", "This erases your scores, coins and upgrades.", "RESET", "GO BACK", func() -> void:
 				ask("ARE YOU SURE?", "You can't undo this.", "ERASE IT", "GO BACK", s.reset_progress))
+	if id.begins_with("key"):
+		typed += id.right(1)
+		if typed.length() >= CODE.length():
+			dev_open = typed == CODE
+			typed = ""
+			if dev_open: stack[-1] = {"id": "dev"}
 	if id.begins_with("buy_"):
 		g.sfx.play("win" if s.buy(id.trim_prefix("buy_")) else "hurt")
 		return

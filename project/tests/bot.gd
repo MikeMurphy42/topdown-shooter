@@ -45,7 +45,7 @@ func _process(dt: float) -> void:
 		S.TITLE:
 			shot("title")
 			if t > 1.0:
-				g.start()
+				g.start_mode("--power" in OS.get_cmdline_user_args())
 		S.PLAY:
 			g.hp = maxf(g.hp, 60.0)
 			g.hud.bot_fire = true
@@ -66,7 +66,7 @@ func _process(dt: float) -> void:
 				var before: String = str(g.gun)
 				var i := 2 if g.level % 2 == 0 else 0
 				picks[g.cards[i]["kind"]] += 1
-				print("level %d cleared, kills %d, picking %s" % [g.level, g.kills, g.cards[i]["title"]])
+				print("level %d cleared, kills %d, coins %d, picking %s" % [g.level, g.kills, g.earned, g.cards[i]["title"]])
 				if g.level >= levels:
 					g.hp = 1.0
 					g.pick_card(i)

@@ -100,7 +100,51 @@ func run() -> int:
 		check(g.menus.screen() == "title", "back to the main menu")
 
 		press("play")
-		check(g.state == S.PLAY and not g.menus.is_open(), "PLAY starts the game")
+		await layout("mode")
+		g.menus.back()
+		check(g.menus.screen() == "title", "Back leaves the mode screen")
+		s.reset_progress()
+		press("shop")
+		press("buy_health")
+		check(s.has("health") == 0 and s.coins == 0, "no coins, no upgrade")
+		s.coins = 5000
+		await layout("shop")
+		press("buy_health")
+		check(s.has("health") == 1 and s.coins == 4960, "an upgrade is bought")
+		for i in 9: press("buy_health")
+		check(s.has("health") == 5 and s.coins == 5000 - 950, "it stops when full")
+		for id: String in Perks.LIST:
+			s.coins = 9999
+			for i in 6: press("buy_" + id)
+		var kept := SaveData.new()
+		kept.path = s.path
+		kept.load_all()
+		check(kept.has("life") == 1 and kept.has("start") == 5 and kept.coins == s.coins, "upgrades and coins are saved")
+		press("back")
+
+		press("play")
+		press("power")
+		check(g.power and g.max_hp == 200.0 and g.hp == 200.0 and g.gun["id"] == "laser" and g.lives == 1, "a Power Run uses the upgrades")
+		check(g.reload_time() < float(g.gun["reload"]), "and reloads faster")
+		var had := s.coins
+		g.add_enemy("brute", g.pos + Vector2(60, 0))
+		g.damage(g.enemies[0], 99999.0)
+		check(g.coins.size() == 1, "enemies drop coins")
+		await wait(0.6)
+		check(g.coins.is_empty() and s.coins == had + 3 and g.earned == 3, "coins fly to you")
+		await bot.shot("power_%d" % size.x)
+		g.hurt(9999.0)
+		check(g.state == S.PLAY and g.hp == 100.0 and g.lives == 0, "Second Chance works once")
+		g.score = 77
+		g.hurt(9999.0)
+		check(g.state == S.DEAD and s.best_power == 77 and s.best == 0, "a Power Run has its own best score")
+		await wait(0.8)
+		press("title")
+
+		press("play")
+		press("fresh")
+		check(g.state == S.PLAY and not g.menus.is_open(), "FRESH RUN starts the game")
+		check(g.max_hp == 100.0 and g.gun["id"] == "pistol" and g.lives == 0 and is_equal_approx(g.reload_time(), g.gun["reload"]), "a Fresh Run has no upgrades")
 		await wait(0.3)
 		tap(g.hud._pause_box().get_center())
 		check(g.state == S.PAUSE, "pause button works")
@@ -152,6 +196,7 @@ func run() -> int:
 		check(s.best == 123, "best score is kept when leaving")
 
 		press("play")
+		press("fresh")
 		g.score = 200
 		g.hurt(9999.0)
 		check(g.state == S.DEAD and g.new_best, "game over with a new best")

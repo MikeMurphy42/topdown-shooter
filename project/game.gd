@@ -66,6 +66,12 @@ var state: State = State.TITLE
 var level := 1
 var score := 0
 var new_best := false
+var power := false    # A Power Run uses the upgrades. A Fresh Run never does
+var earned := 0       # Coins from this run
+var coins: Array[Vector2] = []  # On the ground
+var coin_worth: Array[int] = []
+var max_hp := 100.0
+var lives := 0
 var save := SaveData.new()
 var paused_from: State = State.PLAY
 var paused_t := 0.0
@@ -129,14 +135,29 @@ func _fit() -> void:
 
 func start() -> void:
 	keep_best()
+	earned = 0
+	max_hp = 100.0 + 20.0 * perk("health")
+	lives = perk("life")
 	new_best = false
 	menus.stack.clear()
 	level = 1
 	score = 0
 	kills = 0
-	hp = 100.0
-	gun = Guns.make("pistol", 1)
+	hp = max_hp
+	gun = Guns.make(Perks.START[perk("start")], 1)
 	start_level()
+
+
+## Steps bought of an upgrade. Always 0 in a Fresh Run.
+func perk(id: String) -> int:
+	return save.has(id) if power else 0
+
+
+func start_mode(with_power: bool) -> void:
+	keep_best()  # The last run still counts for its own mode
+	score = 0
+	power = with_power
+	start()
 
 
 ## Ends the run and shows the main menu.
@@ -152,10 +173,38 @@ func to_title() -> void:
 
 
 func keep_best() -> void:
-	if score > save.best:
-		save.best = score
+	if score > (save.best_power if power else save.best):
+		if power: save.best_power = score
+		else: save.best = score
 		new_best = true
-		save.store()
+	save.store()  # Coins too
+
+
+func add_coins(n: int) -> void:
+	save.coins += n
+	earned += n
+
+
+func _drop_coin(p: Vector2, worth: int) -> void:
+	coins.append(p + Vector2(randf_range(-14, 14), randf_range(-14, 14)))
+	coin_worth.append(worth)
+
+
+## Coins fly to the player when they are close, or from everywhere when the level is done.
+func _coins(dt: float) -> void:
+	for i in range(coins.size() - 1, -1, -1):
+		var d := coins[i].distance_to(pos)
+		if state == State.CLEAR or d < 150.0:
+			coins[i] = coins[i].move_toward(pos, (1400.0 if state == State.CLEAR else 520.0) * dt)
+		if d < 30.0:
+			_take_coin(i)
+
+
+func _take_coin(i: int) -> void:
+	add_coins(coin_worth[i])
+	coins.remove_at(i)
+	coin_worth.remove_at(i)
+	sfx.play("coin")
 
 
 func clear_level() -> void:
@@ -164,6 +213,8 @@ func clear_level() -> void:
 	bullets.clear()
 	bits.clear()
 	hearts.clear()
+	coins.clear()
+	coin_worth.clear()
 	to_spawn.clear()
 
 
@@ -312,14 +363,20 @@ func _physics_process(dt: float) -> void:
 			_enemies(dt)
 			_bullets(dt)
 			_pickups()
+			_coins(dt)
 			if state == State.PLAY and enemies.is_empty() and to_spawn.is_empty():
 				sfx.play("win")
-				hp = minf(100.0, hp + 25.0)
+				hp = minf(max_hp, hp + 25.0)
+				add_coins(Perks.bonus(level))
+				save.store()
 				set_state(State.CLEAR)
 		State.CLEAR:
 			_player(dt)
 			_bullets(dt)
+			_coins(dt)
 			if state_t > 1.3:
+				while not coins.is_empty(): _take_coin(0)
+				save.store()
 				cards = Guns.deal(gun, level + 1)
 				hud.reset_sticks()
 				set_state(State.CARDS)
@@ -328,7 +385,7 @@ func _physics_process(dt: float) -> void:
 func _player(dt: float) -> void:
 	hurt_t = maxf(0.0, hurt_t - dt)
 	recoil = maxf(0.0, recoil - dt * 40.0)
-	pos = slide(pos + hud.move_dir() * 235.0 * dt, PLAYER_R)
+	pos = slide(pos + hud.move_dir() * 235.0 * (1.0 + 0.04 * perk("speed")) * dt, PLAYER_R)
 	var aim: Dictionary = hud.aim(pos)
 	if aim["has"]:
 		face = aim["angle"]
@@ -344,11 +401,15 @@ func _player(dt: float) -> void:
 
 func reload() -> void:
 	if state == State.PLAY and reload_t <= 0.0 and ammo < int(gun["mag"]):
-		reload_t = gun["reload"]
+		reload_t = reload_time()
+
+
+func reload_time() -> float:
+	return float(gun["reload"]) * (1.0 - 0.1 * perk("reload"))
 
 
 func _shoot() -> void:
-	fire_t = 1.0 / float(gun["rate"])
+	fire_t = 1.0 / (float(gun["rate"]) * (1.0 + 0.06 * perk("rate")))
 	ammo -= 1
 	recoil = 5.0
 	var n: int = gun["n"]
@@ -363,7 +424,7 @@ func _shoot() -> void:
 		var b := Bullet.new()
 		b.pos = muzzle
 		b.vel = Vector2.from_angle(a) * float(gun["speed"]) * randf_range(0.95, 1.05)
-		b.dmg = gun["dmg"]
+		b.dmg = float(gun["dmg"]) * (1.0 + 0.1 * perk("damage"))
 		b.left = gun["range"]
 		b.pierce = gun["pierce"]
 		b.blast = gun["blast"]
@@ -378,7 +439,7 @@ func _shoot() -> void:
 			shake = maxf(shake, 5.0)
 		_: sfx.play("shot")
 	if ammo <= 0:
-		reload_t = gun["reload"]
+		reload_t = reload_time()
 
 
 func _spawn(dt: float) -> void:
@@ -571,10 +632,11 @@ func damage(e: Enemy, amount: float) -> void:
 	sfx.play("die")
 	puff(e.pos, Color("ffb347") if robotic else Color("5fae3a"), 14, 190.0)
 	world.stain(e.pos, robotic)
+	_drop_coin(e.pos, Perks.COINS[e.kind])
 	if e.kind == "boss":
 		explode(e.pos, 150.0, 60.0)
 		hearts.append(e.pos)
-	elif randf() < 0.08:
+	elif randf() < 0.08 + 0.02 * perk("hearts"):
 		hearts.append(e.pos)
 
 
@@ -585,7 +647,7 @@ func hit_cell(c: Vector2i, amount: float) -> void:
 			if crate_hp[c] <= 0.0:
 				grid[c.y * COLS + c.x] = EMPTY
 				puff((Vector2(c) + Vector2(0.5, 0.5)) * CELL, Color("b07a3c"), 14, 170.0)
-				if randf() < 0.15:
+				if randf() < 0.15 + 0.03 * perk("hearts"):
 					hearts.append((Vector2(c) + Vector2(0.5, 0.5)) * CELL)
 				world.map_changed()
 		BARREL:
@@ -628,6 +690,12 @@ func hurt(amount: float) -> void:
 	shake = maxf(shake, 9.0)
 	sfx.play("hurt")
 	puff(pos, Color("ff5468"), 8, 150.0)
+	if hp <= 0.0 and lives > 0:
+		lives -= 1
+		hp = max_hp * 0.5
+		hurt_t = 2.0
+		explode(pos, 220.0, 60.0 + 20.0 * level)
+		return
 	if hp <= 0.0:
 		hp = 0.0
 		explode(pos, 60.0, 0.0)
@@ -637,8 +705,8 @@ func hurt(amount: float) -> void:
 
 func _pickups() -> void:
 	for i in range(hearts.size() - 1, -1, -1):
-		if hearts[i].distance_to(pos) < 42.0 and hp < 100.0:
-			hp = minf(100.0, hp + 25.0)
+		if hearts[i].distance_to(pos) < 42.0 and hp < max_hp:
+			hp = minf(max_hp, hp + 25.0)
 			hearts.remove_at(i)
 			sfx.play("pick")
 

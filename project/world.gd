@@ -123,6 +123,13 @@ func _draw() -> void:
 		draw_circle(h, 19.0 * s, Color(1, 1, 1, 0.95))
 		draw_rect(Rect2(h - Vector2(12, 4) * s, Vector2(24, 8) * s), Color("ff3b52"))
 		draw_rect(Rect2(h - Vector2(4, 12) * s, Vector2(8, 24) * s), Color("ff3b52"))
+	for c: Vector2 in g.coins:
+		var wide := 0.35 + 0.65 * absf(sin(t * 4.0 + c.x))
+		draw_set_transform(c, 0.0, Vector2(wide, 1.0))
+		draw_circle(Vector2.ZERO, 10.0, Color("7a4d0c"))
+		draw_circle(Vector2.ZERO, 8.2, Color("ffd75e"))
+		draw_circle(Vector2.ZERO, 4.5, Color("d9a53a"))
+	draw_set_transform(Vector2.ZERO)
 	for e in g.enemies:
 		var k: Dictionary = g.KINDS[e.kind]
 		var tint: Color = (Color(1.5, 1.3, 1.3) if e.kind == "boss" else Color(3, 3, 3)) if e.flash > 0.0 else k["tint"]

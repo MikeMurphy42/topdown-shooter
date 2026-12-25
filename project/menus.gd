@@ -86,13 +86,24 @@ func buttons() -> Array[Dictionary]:
 	var top := v.y / 2.0
 	match screen():
 		"title":
-			top += -100.0 if tall else -72.0
-			_column(out, [["play", "PLAY"], ["settings", "SETTINGS"], ["more", "MORE GAMES"]], top)
+			top += -100.0 if tall else -98.0
+			_column(out, [["play", "PLAY"], ["shop", "UPGRADES"], ["settings", "SETTINGS"], ["more", "MORE GAMES"]], top)
+		"mode":
+			for i in 2:
+				var box := Rect2(v.x / 2.0 - 280, top - 190 + i * 215, 560, 195) if tall else Rect2(v.x / 2.0 - 500 + i * 510, top - 130, 490, 230)
+				out.append({"id": ["fresh", "power"][i], "label": ["FRESH RUN", "POWER RUN"][i], "main": i == 1, "mode": i, "box": box})
+			out.append({"id": "back", "label": "BACK", "box": Rect2(v.x / 2.0 - 130, top + (260 if tall else 140), 260, 66)})
+		"shop":
+			var ids: Array = Perks.LIST.keys()
+			for i in ids.size():
+				var box := Rect2(30, 190 + i * 98, v.x - 60, 88) if tall else Rect2(v.x / 2.0 - 545 + i % 2 * 550, 118 + i / 2 * 103, 540, 93)
+				out.append({"id": "buy_" + ids[i], "label": "", "perk": ids[i], "box": box})
+			out.append({"id": "back", "label": "BACK", "main": true, "box": Rect2(v.x / 2.0 - 130, v.y - (120 if tall else 92), 260, 66)})
 		"pause":
 			top += -140.0 if tall else -130.0
 			_column(out, [["resume", "RESUME"], ["restart", "RESTART"], ["settings", "SETTINGS"], ["title", "MAIN MENU"]], top)
 		"dead":
-			_column(out, [["again", "PLAY AGAIN"], ["title", "MAIN MENU"]], top + 85.0)
+			_column(out, [["again", "PLAY AGAIN"], ["shop", "UPGRADES"], ["title", "MAIN MENU"]], top + 75.0)
 		"ask":
 			_column(out, [["no", stack.back()["no"]], ["yes", stack.back()["yes"]]], top + 10.0)
 		"settings":
@@ -127,14 +138,18 @@ func press(id: String) -> void:
 		return
 	var s: SaveData = g.save
 	match id:
-		"play", "again": g.start()
+		"play": stack.append({"id": "mode"})
+		"again": g.start()
+		"fresh": g.start_mode(false)
+		"power": g.start_mode(true)
+		"shop": stack.append({"id": "shop"})
 		"resume": g.toggle_pause()
 		"restart": ask("RESTART?", "You will lose this run.", "RESTART", "KEEP PLAYING", g.start)
 		"title":
 			if g.state == g.State.DEAD:
 				g.to_title()
 			else:
-				ask("LEAVE THIS RUN?", "Your best score is saved.", "LEAVE", "KEEP PLAYING", g.to_title)
+				ask("LEAVE THIS RUN?", "Your best score and coins are saved.", "LEAVE", "KEEP PLAYING", g.to_title)
 		"settings": stack.append({"id": "settings"})
 		"more": _more_games()
 		"back", "no": back()
@@ -155,8 +170,11 @@ func press(id: String) -> void:
 			s.swap = not s.swap
 			s.store()
 		"reset":
-			ask("RESET PROGRESS?", "This erases your best score.", "RESET", "GO BACK", func() -> void:
+			ask("RESET PROGRESS?", "This erases your scores, coins and upgrades.", "RESET", "GO BACK", func() -> void:
 				ask("ARE YOU SURE?", "You can't undo this.", "ERASE IT", "GO BACK", s.reset_progress))
+	if id.begins_with("buy_"):
+		g.sfx.play("win" if s.buy(id.trim_prefix("buy_")) else "hurt")
+		return
 	g.sfx.play("click")
 
 

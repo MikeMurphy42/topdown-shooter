@@ -21,6 +21,7 @@ func _ready() -> void:
 	_make("hurt", 0.22, 180, 90, 0.25, 0.60)
 	_make("reload", 0.07, 700, 900, 0.30, 0.22)
 	_make("pick", 0.22, 500, 1100, 0.0, 0.32)
+	_make("coin", 0.09, 1100, 1700, 0.0, 0.20)
 	_make("win", 0.50, 380, 1140, 0.0, 0.34)
 	for i in 12:
 		var p := AudioStreamPlayer.new()

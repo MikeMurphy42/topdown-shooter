@@ -100,6 +100,7 @@ func _input(ev: InputEvent) -> void:
 			KEY_R: g.reload()
 			KEY_ENTER, KEY_SPACE:
 				if g.menus.screen() == "title": g.menus.press("play")
+				elif g.menus.screen() == "mode": g.menus.press("power" if g.power else "fresh")
 				elif g.menus.screen() == "dead": g.menus.press("again")
 
 
@@ -228,24 +229,34 @@ func _draw_menu() -> void:
 			_dim(0.6)
 			_text("ZOMBIE GUN RUN", y - (210 if tall else 165), 78, GOLD)
 			_text("Clear each level. Pick a new gun or an upgrade.", y - (150 if tall else 110), 28, INK)
-			var low := y + (170 if tall else 190)
+			var low := y + (255 if tall else 236)
 			if DisplayServer.is_touchscreen_available():
 				var side := ["Right", "left"] if g.save.swap else ["Left", "right"]
 				_text("%s thumb: move.  Hold %s thumb to shoot, drag to aim." % side, low + 14, 25, DIM)
 			else:
 				_text("WASD to move, mouse to aim and shoot, R to reload", low + 14, 25, DIM)
-			if g.save.best > 0:
-				_text("Best score %d" % g.save.best, low + 52, 28, GOLD)
+			_text("Best: Fresh %d     Power %d" % [g.save.best, g.save.best_power], low + 48, 26, GOLD)
+			_draw_coins()
+		"mode":
+			_dim(0.9)
+			_text("PICK A MODE", y - (235 if tall else 175), 56, GOLD)
+			_draw_coins()
+		"shop":
+			_dim(0.94)
+			_text("UPGRADES", 122 if tall else 62, 50, GOLD)
+			_text("They work in a Power Run. Earn coins in every run.", 162 if tall else 100, 24, DIM)
+			_draw_coins()
 		"pause":
 			_dim(0.8)
 			_text("PAUSED", y - (185 if tall else 170), 64, GOLD)
 			_text("Level %d     Score %d" % [g.level, g.score], y + 220, 26, DIM)
 		"dead":
 			_dim(0.7)
-			_text("GAME OVER", y - 110, 68, RED)
-			_text("You reached level %d" % g.level, y - 45, 32, INK)
-			_text("Score %d     Kills %d" % [g.score, g.kills], y + 5, 32, GOLD)
-			_text("NEW BEST!" if g.new_best else "Best %d" % g.save.best, y + 52, 28, DIM)
+			_text("GAME OVER", y - 145, 68, RED)
+			_text("You reached level %d in a %s Run" % [g.level, "Power" if g.power else "Fresh"], y - 85, 32, INK)
+			_text("Score %d     Kills %d" % [g.score, g.kills], y - 40, 32, GOLD)
+			_text("+%d coins     You have %d" % [g.earned, g.save.coins], y + 3, 28, GOLD)
+			_text("NEW BEST!" if g.new_best else "Best %d" % (g.save.best_power if g.power else g.save.best), y + 44, 28, DIM)
 		"ask":
 			_dim(0.9)
 			_text(g.menus.stack.back()["title"], y - 90, 56, GOLD)
@@ -260,7 +271,57 @@ func _draw_menu() -> void:
 			var level: String = "OFF" if g.save.muted or g.save.volume == 0 else "%d" % g.save.volume
 			_text(level, y - 185 + 43, 32, GOLD, v.x / 2.0 + 106, 98)
 	for b in g.menus.buttons():
-		_button(b["label"], b["box"], b.get("main", false))
+		if b.has("perk"): _draw_perk(b["perk"], b["box"])
+		elif b.has("mode"): _draw_mode(b)
+		else: _button(b["label"], b["box"], b.get("main", false))
+
+
+func _coin(p: Vector2, r: float) -> void:
+	draw_circle(p, r, Color("8a5a12"))
+	draw_circle(p, r * 0.84, GOLD)
+	draw_circle(p, r * 0.5, Color("d9a53a"))
+
+
+func _draw_coins() -> void:
+	_coin(Vector2(38, 44), 16)
+	_text("%d" % g.save.coins, 54, 30, GOLD, 62, 220, HORIZONTAL_ALIGNMENT_LEFT)
+
+
+func _draw_mode(b: Dictionary) -> void:
+	var r: Rect2 = b["box"]
+	var strong: bool = b["mode"] == 1
+	_panel(r, Color("4a1024") if strong else NAVY, RED if strong else BLUE, 4)
+	var x := r.position.x + 12
+	var w := r.size.x - 24
+	_text(b["label"], r.position.y + 56, 42, GOLD if strong else INK, x, w)
+	_text("Your upgrades are on." if strong else "Everything starts from zero.", r.position.y + 98, 26, INK, x, w)
+	_text("Go further every time." if strong else "No upgrades. Only you.", r.position.y + 130, 26, DIM, x, w)
+	_text("Best %d" % (g.save.best_power if strong else g.save.best), r.position.y + 170, 26, GOLD, x, w)
+
+
+## One upgrade: what it does, how far it is and what the next step costs.
+func _draw_perk(id: String, r: Rect2) -> void:
+	var p: Dictionary = Perks.LIST[id]
+	var have: int = g.save.has(id)
+	var steps: int = p["cost"].size()
+	var cost := Perks.price(id, have)
+	var can: bool = cost > 0 and g.save.coins >= cost
+	var edge := Color("4fd66b") if can else GOLD if cost == 0 else Color(BLUE, 0.45)
+	_panel(r, NAVY, edge)
+	var x := r.position.x + 16
+	var y := r.position.y
+	var w := r.size.x - 180
+	_text(p["name"], y + 32, 27, INK, x, w, HORIZONTAL_ALIGNMENT_LEFT)
+	var info: String = p["info"]
+	if id == "start": info = "Begin with: %s" % Guns.LIST[Perks.START[mini(have + 1, steps)]]["name"]
+	_text(info, y + 57, 21, DIM, x, w, HORIZONTAL_ALIGNMENT_LEFT)
+	for i in steps:
+		draw_rect(Rect2(x + i * 34, y + 68, 28, 9), GOLD if i < have else Color(INK, 0.2))
+	if cost == 0:
+		_text("FULL", y + r.size.y / 2.0 + 10, 28, GOLD, r.end.x - 150, 140)
+	else:
+		_coin(Vector2(r.end.x - 122, y + r.size.y / 2.0), 14)
+		_text("%d" % cost, y + r.size.y / 2.0 + 11, 30, GOLD if can else DIM, r.end.x - 102, 92, HORIZONTAL_ALIGNMENT_LEFT)
 
 
 func _button(s: String, r: Rect2, main: bool) -> void:
@@ -272,7 +333,7 @@ func _draw_play() -> void:
 	var v := view()
 	var tall := v.y > v.x
 	_panel(Rect2(20, 18, 240, 34), Color(0, 0, 0, 0.6), INK)
-	var f: float = clampf(g.hp / 100.0, 0.0, 1.0)
+	var f: float = clampf(g.hp / g.max_hp, 0.0, 1.0)
 	if f > 0.0:
 		draw_rect(Rect2(25, 23, 230 * f, 24), Color("4fd66b") if f > 0.35 else RED)
 	_text("%d" % ceili(g.hp), 43, 22, Color.WHITE, 20, 240)
@@ -283,6 +344,8 @@ func _draw_play() -> void:
 	else:
 		_text("LEVEL %d" % g.level, 46, 32, INK, v.x / 2.0 - 150, 300)
 		_text("%d enemies left" % left, 78, 24, DIM, v.x / 2.0 - 150, 300)
+	_coin(Vector2(35, 138 if tall else 108), 11)
+	_text("%d%s" % [g.save.coins, "     POWER RUN" if g.power else ""], 147 if tall else 117, 24, GOLD, 54, 300, HORIZONTAL_ALIGNMENT_LEFT)
 	_draw_pause()
 
 	for e in g.enemies:

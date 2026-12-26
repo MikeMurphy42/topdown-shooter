@@ -8,6 +8,8 @@ const SITE := "https://majikhub.github.io/"
 var stack: Array[Dictionary] = []
 const CODE := "1313"
 var typed := ""
+var focus := 0        # The button a controller is on
+var page := 0         # Of the awards
 var dev_open := false  # The code is asked once each visit
 var _on_back: JavaScriptObject
 var _guarded := false
@@ -90,18 +92,31 @@ func buttons() -> Array[Dictionary]:
 	match screen():
 		"title":
 			top += -100.0 if tall else -98.0
-			_column(out, [["play", "PLAY"], ["shop", "UPGRADES"], ["settings", "SETTINGS"], ["more", "MORE GAMES"]], top)
+			_column(out, [["play", "PLAY"]], top)
+			for i in 4:
+				out.append({"id": ["shop", "guns", "awards", "settings"][i], "label": ["UPGRADES", "GUNS", "AWARDS", "SETTINGS"][i], "box": Rect2(v.x / 2.0 - 220 + i % 2 * 225, top + 80 + i / 2 * 80, 215, 68)})
+			out.append({"id": "more", "label": "MORE GAMES", "box": Rect2(v.x / 2.0 - 160, top + 240, 320, 68)})
 		"mode":
 			for i in 2:
 				var box := Rect2(v.x / 2.0 - 280, top - 190 + i * 215, 560, 195) if tall else Rect2(v.x / 2.0 - 500 + i * 510, top - 130, 490, 230)
 				out.append({"id": ["fresh", "power"][i], "label": ["FRESH RUN", "POWER RUN"][i], "main": i == 1, "mode": i, "box": box})
-			out.append({"id": "back", "label": "BACK", "box": Rect2(v.x / 2.0 - 130, top + (260 if tall else 140), 260, 66)})
+			out.append({"id": "players", "label": "PLAYERS: %d" % (2 if g.save.two else 1), "box": Rect2(v.x / 2.0 - 280, top + (260 if tall else 125), 320, 66)})
+			out.append({"id": "back", "label": "BACK", "box": Rect2(v.x / 2.0 + 60, top + (260 if tall else 125), 220, 66)})
 		"shop":
 			var ids: Array = Perks.LIST.keys()
 			for i in ids.size():
 				var box := Rect2(30, 190 + i * 98, v.x - 60, 88) if tall else Rect2(v.x / 2.0 - 545 + i % 2 * 550, 118 + i / 2 * 103, 540, 93)
 				out.append({"id": "buy_" + ids[i], "label": "", "perk": ids[i], "box": box})
 			out.append({"id": "back", "label": "BACK", "main": true, "box": Rect2(v.x / 2.0 - 130, v.y - (120 if tall else 92), 260, 66)})
+		"guns":
+			var ids: Array = Perks.GUNS.keys()
+			for i in ids.size():
+				var box := Rect2(30, 180 + i * 80, v.x - 60, 72) if tall else Rect2(v.x / 2.0 - 545 + i % 2 * 550, 118 + i / 2 * 84, 540, 76)
+				out.append({"id": "gun_" + ids[i], "label": "", "gun": ids[i], "box": box})
+			out.append({"id": "back", "label": "BACK", "main": true, "box": Rect2(v.x / 2.0 - 130, v.y - (120 if tall else 86), 260, 66)})
+		"awards":
+			out.append({"id": "back", "label": "BACK", "main": true, "box": Rect2(v.x / 2.0 - 270, v.y - (120 if tall else 86), 260, 66)})
+			out.append({"id": "page", "label": "NEXT PAGE", "box": Rect2(v.x / 2.0 + 10, v.y - (120 if tall else 86), 260, 66)})
 		"pause":
 			top += -140.0 if tall else -130.0
 			_column(out, [["resume", "RESUME"], ["restart", "RESTART"], ["settings", "SETTINGS"], ["title", "MAIN MENU"]], top)
@@ -110,17 +125,19 @@ func buttons() -> Array[Dictionary]:
 		"ask":
 			_column(out, [["no", stack.back()["no"]], ["yes", stack.back()["yes"]]], top + 10.0)
 		"settings":
-			var y := top - 185.0
+			var y := top - 232.0
 			var right := v.x / 2.0 + 270.0
-			out.append({"id": "vol-", "label": "-", "box": Rect2(right - 230, y, 66, 62)})
-			out.append({"id": "vol+", "label": "+", "box": Rect2(right - 66, y, 66, 62)})
+			for id in ["vol", "mus"]:
+				out.append({"id": id + "-", "label": "-", "box": Rect2(right - 230, y, 66, 60)})
+				out.append({"id": id + "+", "label": "+", "box": Rect2(right - 66, y, 66, 60)})
+				y += 74.0
 			for row in [["shake", "ON" if g.save.shake else "OFF"], ["stick", g.save.STICK_NAMES[g.save.stick]], ["swap", "ON" if g.save.swap else "OFF"]]:
-				y += 78.0
-				out.append({"id": row[0], "label": row[1], "box": Rect2(right - 230, y, 230, 62)})
-			y += 98.0
-			out.append({"id": "back", "label": "BACK", "main": true, "box": Rect2(right - 260, y, 260, 66)})
-			out.append({"id": "reset", "label": "RESET PROGRESS", "box": Rect2(right - 540, y, 260, 66)})
-			out.append({"id": "dev", "label": "DEV", "box": Rect2(v.x / 2.0 - 60, y + 78, 120, 48)})
+				out.append({"id": row[0], "label": row[1], "box": Rect2(right - 230, y, 230, 60)})
+				y += 74.0
+			y += 8.0
+			out.append({"id": "back", "label": "BACK", "main": true, "box": Rect2(right - 260, y, 260, 64)})
+			out.append({"id": "reset", "label": "RESET PROGRESS", "box": Rect2(right - 540, y, 260, 64)})
+			out.append({"id": "dev", "label": "DEV", "box": Rect2(v.x / 2.0 - 60, y + 76, 120, 46)})
 		"code":
 			for i in 12:
 				var label: String = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "BACK", "0", "DEL"][i]
@@ -155,7 +172,14 @@ func press(id: String) -> void:
 		"again": g.start()
 		"fresh": g.start_mode(false)
 		"power": g.start_mode(true)
-		"shop": stack.append({"id": "shop"})
+		"shop", "guns": stack.append({"id": id})
+		"awards":
+			page = 0
+			stack.append({"id": "awards"})
+		"page": page = (page + 1) % 2
+		"players":
+			s.two = not s.two
+			s.store()
 		"resume": g.toggle_pause()
 		"restart": ask("RESTART?", "You will lose this run.", "RESTART", "KEEP PLAYING", g.start)
 		"title":
@@ -169,6 +193,10 @@ func press(id: String) -> void:
 		"yes":
 			var action: Callable = stack.pop_back()["action"]
 			action.call()
+		"mus-", "mus+":
+			s.music = clampi(s.music + (1 if id == "mus+" else -1), 0, 10)
+			s.muted = false
+			s.store()
 		"vol-", "vol+":
 			s.volume = clampi(s.volume + (1 if id == "vol+" else -1), 0, 10)
 			s.muted = false
@@ -193,7 +221,7 @@ func press(id: String) -> void:
 			s.swap = not s.swap
 			s.store()
 		"reset":
-			ask("RESET PROGRESS?", "This erases your scores, coins and upgrades.", "RESET", "GO BACK", func() -> void:
+			ask("RESET PROGRESS?", "This erases your scores, coins, upgrades, guns and awards.", "RESET", "GO BACK", func() -> void:
 				ask("ARE YOU SURE?", "You can't undo this.", "ERASE IT", "GO BACK", s.reset_progress))
 	if id.begins_with("key"):
 		typed += id.right(1)
@@ -202,7 +230,14 @@ func press(id: String) -> void:
 			typed = ""
 			if dev_open: stack[-1] = {"id": "dev"}
 	if id.begins_with("buy_"):
-		g.sfx.play("win" if s.buy(id.trim_prefix("buy_")) else "hurt")
+		var bought := id.trim_prefix("buy_")
+		g.sfx.play("win" if s.buy(bought) else "hurt")
+		return
+	if id.begins_with("gun_"):
+		var had := s.guns.size()
+		if not s.take_gun(id.trim_prefix("gun_")): g.sfx.play("hurt")
+		else: g.sfx.play("win" if s.guns.size() > had else "click")
+		if s.guns.size() >= 5: g.award("guns")
 		return
 	g.sfx.play("click")
 
@@ -212,3 +247,22 @@ func _more_games() -> void:
 		JavaScriptBridge.eval("window.location.href = '%s'" % SITE, true)
 	else:
 		OS.shell_open(SITE)
+
+
+## A controller moves to the nearest button that way.
+func move_focus(way: Vector2) -> void:
+	var boxes: Array = g.hud.focus_boxes()
+	if boxes.is_empty(): return
+	focus = clampi(focus, 0, boxes.size() - 1)
+	var from: Vector2 = boxes[focus].get_center()
+	var best := INF
+	var found := focus
+	for i in boxes.size():
+		var d: Vector2 = boxes[i].get_center() - from
+		var along := d.dot(way)
+		if i == focus or along < 8.0: continue
+		var cost := along + absf(d.dot(way.orthogonal())) * 2.0
+		if cost < best:
+			best = cost
+			found = i
+	focus = found

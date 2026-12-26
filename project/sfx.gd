@@ -1,11 +1,12 @@
 extends Node
-## All sounds are made in code, so there are no audio files.
+## All sounds are made in code. The music is made by tools/make_music.gd.
 
 const HZ := 22050
 var _streams := {}
 var _players: Array[AudioStreamPlayer] = []
 var _next := 0
 var _last := {}
+var _music := AudioStreamPlayer.new()
 
 
 func _ready() -> void:
@@ -23,10 +24,31 @@ func _ready() -> void:
 	_make("pick", 0.22, 500, 1100, 0.0, 0.32)
 	_make("coin", 0.09, 1100, 1700, 0.0, 0.20)
 	_make("win", 0.50, 380, 1140, 0.0, 0.34)
+	_make("roll", 0.20, 300, 700, 0.55, 0.22)
+	_make("warn", 0.30, 900, 620, 0.0, 0.28)
+	var tune: AudioStreamWAV = load("res://art/music.wav")
+	tune.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	tune.loop_begin = 0
+	tune.loop_end = int(tune.get_length() * tune.mix_rate)
+	_music.stream = tune
+	add_child(_music)
 	for i in 12:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		_players.append(p)
+
+
+## Quiet in menus, faster when there is a boss.
+func _process(_dt: float) -> void:
+	var g: Node = get_parent()
+	var s: SaveData = g.save
+	if s.muted or s.music == 0:
+		if _music.playing: _music.stop()
+		return
+	if not _music.playing: _music.play()
+	var calm: bool = g.state in [g.State.TITLE, g.State.PAUSE, g.State.DEAD]
+	_music.volume_db = linear_to_db(s.music / 10.0 * (0.35 if calm else 0.7))
+	_music.pitch_scale = 1.12 if g.state == g.State.PLAY and g.level % 5 == 0 else 1.0
 
 
 func _make(id: String, secs: float, f0: float, f1: float, noise: float, vol: float) -> void:

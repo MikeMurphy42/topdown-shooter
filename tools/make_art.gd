@@ -2,7 +2,7 @@ extends SceneTree
 ## Makes the game's pictures from Kenney's free Top-down Shooter pack.
 ## godot --headless --path project --script <this file> -- <unzipped pack> <project/art> <card.png>
 
-const PEOPLE := {"hero_gun": [2, 6], "hero_machine": [3, 6], "hero_silencer": [5, 6], "zombie": [1, 4], "robot": [2, 7], "boss": [3, 7], "soldier": [3, 5]}
+const PEOPLE := {"hero_gun": [2, 6], "hero_machine": [3, 6], "hero_silencer": [5, 6], "zombie": [1, 4], "robot": [2, 7], "boss": [3, 7], "soldier": [3, 5], "friend_gun": [2, 0], "friend_machine": [3, 0], "friend_silencer": [5, 0], "captain": [3, 8]}
 
 
 func _init() -> void:
